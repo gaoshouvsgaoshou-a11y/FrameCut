@@ -1,0 +1,90 @@
+{
+  "name": "framecut",
+  "version": "1.0.0",
+  "description": "帧刻 FrameCut — 把视频瞬间刻成循环 GIF 动图",
+  "main": "src/main.js",
+  "author": "FrameCut",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "setup:ffmpeg": "node scripts/setup-ffmpeg.js",
+    "test": "node --test tests/unit.test.js",
+    "test:e2e": "node tests/e2e.test.js",
+    "test:drag": "node tests/drag.test.js",
+    "icon": "node scripts/make-icon.js",
+    "predist": "node scripts/setup-ffmpeg.js",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.58.2"
+  },
+  "build": {
+    "appId": "com.framecut.desktop",
+    "productName": "帧刻",
+    "copyright": "Copyright © 2026 FrameCut",
+    "asar": true,
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/ffmpeg",
+        "to": "bin",
+        "filter": [
+          "ffmpeg.exe",
+          "ffprobe.exe",
+          "FFMPEG-LICENSE.txt",
+          "FFMPEG-README.txt"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "FrameCut",
+      "artifactName": "FrameCut-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "帧刻",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "FrameCut-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "FrameCut-${version}-Portable.${ext}"
+    }
+  }
+}

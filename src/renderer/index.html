@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: blob:; font-src 'self'; media-src 'self' file: data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>帧刻 · 视频转 GIF</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="titlebar" aria-hidden="true">
+    <span class="titlebar-dot"></span>
+    <span>FrameCut <span class="titlebar-slash">/</span> Motion Workbench</span>
+    <span class="titlebar-local"><span class="titlebar-pulse"></span>Local &amp; Private</span>
+  </div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 256 256" role="img">
+            <rect width="256" height="256" rx="68" fill="#F15836"/>
+            <rect x="48" y="65" width="124" height="130" rx="30" transform="rotate(-10 110 130)" fill="#FFF4DD"/>
+            <rect x="85" y="68" width="126" height="130" rx="30" transform="rotate(3 148 133)" fill="#201C17"/>
+            <path d="M134 106c0-6 6-9 11-6l40 24c5 3 5 10 0 13l-40 24c-5 3-11 0-11-6v-49Z" fill="#FFF4DD"/>
+            <circle cx="192" cy="60" r="18" fill="#F7C95C"/>
+            <circle cx="192" cy="60" r="6" fill="#201C17"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-title">
+            <h1>帧刻</h1>
+            <span class="brand-latin">FRAMECUT</span>
+          </div>
+          <p class="brand-tagline">把瞬间，刻成循环</p>
+        </div>
+      </div>
+      <div id="topbarActions" class="topbar-actions"></div>
+    </header>
+
+    <main class="layout">
+      <aside id="sidebar" class="sidebar" aria-label="输出配方"></aside>
+      <section class="workspace" aria-label="转换工作区">
+        <section id="stage" class="stage"></section>
+        <section id="queue" class="queue-panel" hidden></section>
+      </section>
+    </main>
+  </div>
+
+  <div id="dropOverlay" class="drop-overlay" aria-hidden="true">
+    <div class="drop-frame">
+      <div class="drop-icon">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M24 33V12"/><path d="m15.5 20 8.5-8.5L32.5 20"/><path d="M9 31v5.5A3.5 3.5 0 0 0 12.5 40h23a3.5 3.5 0 0 0 3.5-3.5V31"/>
+        </svg>
+      </div>
+      <div class="drop-title">松手，开拍。</div>
+      <p>把视频放到这里，剩下的交给帧刻</p>
+      <div class="drop-formats">MP4 · MOV · MKV · WEBM · AVI · 一次可放多个</div>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+  <div id="importCurtain" class="import-curtain" aria-hidden="true"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
