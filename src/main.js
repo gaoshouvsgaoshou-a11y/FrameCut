@@ -10,7 +10,8 @@ const {
   VIDEO_EXTENSIONS,
   probeVideo,
   makePoster,
-  startConversion
+  startConversion,
+  normalizeSlowdown
 } = require('./backend/converter');
 const { PRESETS, DEFAULT_SETTINGS, APP_NAME, APP_VERSION } = require('./backend/config');
 const { FrameCutStore } = require('./backend/store');
@@ -60,6 +61,7 @@ function sanitizeSettings(settings = {}) {
     width: Math.min(960, Math.max(160, int(settings.width, DEFAULT_SETTINGS.width))),
     fps: Math.min(30, Math.max(5, int(settings.fps, DEFAULT_SETTINGS.fps))),
     colors: Math.min(256, Math.max(32, int(settings.colors, DEFAULT_SETTINGS.colors))),
+    slowdown: normalizeSlowdown(settings.slowdown),
     preset: typeof settings.preset === 'string' ? settings.preset : 'balanced',
     saveMode: settings.saveMode === 'folder' ? 'folder' : 'source',
     outputDir: typeof settings.outputDir === 'string' ? settings.outputDir.slice(0, 1000) : '',
@@ -276,6 +278,7 @@ function registerIpc() {
           width: settings.width,
           fps: settings.fps,
           colors: settings.colors,
+          slowdown: settings.slowdown,
           start: settings.start,
           end: settings.end
         },

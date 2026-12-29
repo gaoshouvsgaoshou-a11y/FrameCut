@@ -52,9 +52,22 @@ function countFrames(file) {
 }
 
 test('recipe normalisation clamps unsafe or missing values', () => {
-  assert.deepEqual(converter.normalizeRecipe({ width: 99999, fps: 0, colors: 300 }), { width: 1920, fps: 3, colors: 256 });
-  assert.deepEqual(converter.normalizeRecipe({ width: 'abc', fps: null, colors: 2 }), { width: 480, fps: 12, colors: 16 });
-  assert.deepEqual(converter.normalizeRecipe({ width: 720.4, fps: 15.6, colors: 127.2 }), { width: 720, fps: 16, colors: 127 });
+  assert.deepEqual(converter.normalizeRecipe({ width: 99999, fps: 0, colors: 300 }), { width: 1920, fps: 3, colors: 256, slowdown: 1 });
+  assert.deepEqual(converter.normalizeRecipe({ width: 'abc', fps: null, colors: 2 }), { width: 480, fps: 12, colors: 16, slowdown: 1 });
+  assert.deepEqual(converter.normalizeRecipe({ width: 720.4, fps: 15.6, colors: 127.2, slowdown: '2' }), { width: 720, fps: 16, colors: 127, slowdown: 2 });
+});
+
+test('slow-motion gears only allow the supported slower-than-original levels', () => {
+  assert.deepEqual([...converter.SLOWDOWN_LEVELS], [1, 1.5, 2, 3, 4]);
+  for (const level of [1, 1.5, 2, 3, 4]) assert.equal(converter.normalizeSlowdown(level), level);
+  assert.equal(converter.normalizeSlowdown(undefined), 1);
+  assert.equal(converter.normalizeSlowdown(null), 1);
+  assert.equal(converter.normalizeSlowdown('slow'), 1);
+  assert.equal(converter.normalizeSlowdown(0.5), 1, 'speeding up is not offered');
+  assert.equal(converter.normalizeSlowdown(1.2), 1);
+  assert.equal(converter.normalizeSlowdown(1.4), 1.5);
+  assert.equal(converter.normalizeSlowdown(2.6), 3);
+  assert.equal(converter.normalizeSlowdown(99), 4);
 });
 
 test('frame rate and ffmpeg filter helpers behave as expected', () => {
@@ -65,6 +78,14 @@ test('frame rate and ffmpeg filter helpers behave as expected', () => {
   assert.equal(
     converter.createGifFilter({ width: 480, fps: 12 }),
     "fps=12,scale=w='min(iw,480)':h=-2:flags=lanczos,setsar=1"
+  );
+  assert.equal(
+    converter.createGifFilter({ width: 480, fps: 12, slowdown: 2 }),
+    "setpts=2*PTS,fps=12,scale=w='min(iw,480)':h=-2:flags=lanczos,setsar=1"
+  );
+  assert.equal(
+    converter.createGifFilter({ width: 320, fps: 8, slowdown: 1.5 }),
+    "setpts=1.5*PTS,fps=8,scale=w='min(iw,320)':h=-2:flags=lanczos,setsar=1"
   );
 });
 
@@ -186,6 +207,57 @@ test('trimming, compact width, lower fps and fewer colours are honoured', async 
   assert.ok(frames >= 11 && frames <= 13, `expected 12 frames, got ${frames}`);
   assert.ok(result.size < 923450, 'compact recipe should be lighter than the balanced fixture');
   assert.ok(progress.some((event) => event.stage === 'render'));
+});
+
+test('2× slow motion stretches a 4 second clip to an 8 second looping GIF', async () => {
+  const slowOut = path.join(workDir, 'slow-out');
+  const { task, progress } = runConversion({
+    jobId: 'slow-2x',
+    outputDir: slowOut,
+    settings: { width: 480, fps: 12, colors: 128, slowdown: 2, start: 0, end: 4 }
+  });
+  const result = await task.promise;
+  assert.equal(result.ok, true);
+  assert.equal(result.outputPath, path.join(slowOut, 'testsrc.gif'));
+  assert.equal(result.slowdown, 2);
+  assert.equal(result.recipe.slowdown, 2);
+  assert.equal(result.duration, 8, 'the reported GIF duration includes the slow-motion factor');
+  assert.equal(result.clipDuration, 4, 'the selected source clip is still four seconds long');
+  const info = await converter.probeVideo(result.outputPath, { ffprobePath });
+  assert.equal(info.codec, 'gif');
+  assert.equal(info.width, 480);
+  assert.equal(info.height, 270);
+  assert.ok(Math.abs(info.duration - 8) < 0.25, `expected an 8s slow-motion GIF, got ${info.duration}`);
+  assert.ok(info.fps >= 12 && info.fps <= 12.6, `expected output near 12 fps, got ${info.fps}`);
+  const frames = countFrames(result.outputPath);
+  assert.ok(frames >= 94 && frames <= 98, `expected about 96 frames, got ${frames}`);
+  assert.ok(result.size > 1000000, 'the real higher-frame source should contribute extra frames to the slow GIF');
+  const buffer = await fsp.readFile(result.outputPath);
+  assert.ok(buffer.includes(Buffer.from('NETSCAPE2.0')), 'slow GIF still loops');
+  for (let index = 1; index < progress.length; index += 1) {
+    assert.ok(progress[index].progress >= progress[index - 1].progress, 'slow conversion progress should be monotonic');
+  }
+  assert.equal(progress.at(-1).stage, 'done');
+  assert.equal(progress.at(-1).progress, 100);
+});
+
+test('slow motion composes with trimming and fractional gears', async () => {
+  const combinedOut = path.join(workDir, 'slow-trim-out');
+  const { task } = runConversion({
+    jobId: 'slow-trim',
+    outputDir: combinedOut,
+    settings: { width: 320, fps: 10, colors: 64, slowdown: 1.5, start: 1, end: 2.5 }
+  });
+  const result = await task.promise;
+  assert.equal(result.slowdown, 1.5);
+  assert.equal(result.clipDuration, 1.5);
+  assert.equal(result.duration, 2.25);
+  const info = await converter.probeVideo(result.outputPath, { ffprobePath });
+  assert.equal(info.width, 320);
+  assert.equal(info.height, 180);
+  assert.ok(Math.abs(info.duration - 2.25) < 0.2, `expected roughly 2.25s, got ${info.duration}`);
+  const frames = countFrames(result.outputPath);
+  assert.ok(frames >= 22 && frames <= 23, `expected about 23 output frames, got ${frames}`);
 });
 
 test('re-generating reuses the previous output path and overwrites only that file', async () => {

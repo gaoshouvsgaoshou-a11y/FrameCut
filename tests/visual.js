@@ -44,34 +44,41 @@ async function main() {
     title: document.title,
     fonts: [...document.fonts].map((font) => `${font.family}:${font.status}`),
     overflowX: document.documentElement.scrollWidth > window.innerWidth,
-    bodyOverflow: document.documentElement.scrollHeight > window.innerHeight
+    bodyOverflow: document.documentElement.scrollHeight > window.innerHeight,
+    sidebarOverflow: (() => { const el = document.querySelector('.recipe-card'); return el ? el.scrollHeight > el.clientHeight + 1 : null; })(),
+    sidebarDelta: (() => { const el = document.querySelector('.recipe-card'); return el ? el.scrollHeight - el.clientHeight : null; })()
   })));
   const mode = process.argv[2] || 'initial';
   if (mode === 'initial') {
     await page.screenshot({ path: path.join(shots, '01-empty.png') });
   }
-  if (mode === 'convert' || mode === 'demo' || mode === 'settings') {
+  const isDemo = mode === 'demo' || mode === 'demo-slow';
+  if (mode === 'convert' || isDemo || mode === 'settings') {
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'framecut-visual-work-'));
-    const fixture = mode === 'demo' ? 'golden-hour.mp4' : 'testsrc.mp4';
+    const fixture = isDemo ? 'golden-hour.mp4' : 'testsrc.mp4';
     const source = path.join(work, fixture);
     fs.copyFileSync(path.join(root, 'tests', 'fixtures', fixture), source);
-    if (mode === 'demo') {
+    if (isDemo) {
+      if (mode === 'demo-slow') {
+        await page.locator('.slow-gear[data-slowdown="2"]').click();
+        await page.waitForTimeout(250);
+      }
       await page.screenshot({ path: path.join(shots, '02-empty-tip.png') });
     }
     await app.evaluate(({ BrowserWindow }, files) => {
       BrowserWindow.getAllWindows()[0].webContents.send('app:open-files', files);
     }, [source]);
-    if (mode === 'demo') {
+    if (isDemo) {
       await page.waitForSelector('.progress-scene', { timeout: 15000 });
       await page.waitForFunction(() => {
         const scene = document.querySelector('.progress-scene');
         const number = Number(document.querySelector('[data-progress-number]')?.textContent || 0);
         return scene && (scene.dataset.stage === 'finishing' || (scene.dataset.stage === 'render' && number >= 55));
-      }, null, { timeout: 30000 }).catch(() => {});
+      }, null, { timeout: 45000 }).catch(() => {});
       await page.waitForTimeout(180);
       await page.screenshot({ path: path.join(shots, '03-progress.png') });
     }
-    await page.waitForSelector('.preview-card[data-status="done"] .result-gif', { timeout: 60000 });
+    await page.waitForSelector('.preview-card[data-status="done"] .result-gif', { timeout: 120000 });
     await page.waitForFunction(() => {
       const img = document.querySelector('.result-gif');
       return img && img.complete && img.naturalWidth > 0;
@@ -88,8 +95,8 @@ async function main() {
       };
     });
     console.log('RESULT', info);
-    await page.screenshot({ path: path.join(shots, mode === 'demo' ? '04-result-demo.png' : '04-result.png') });
-    if (mode === 'settings' || mode === 'demo') {
+    await page.screenshot({ path: path.join(shots, isDemo ? '04-result-demo.png' : '04-result.png') });
+    if (mode === 'settings' || isDemo) {
       await page.locator('[data-action="open-prefs"]').click();
       await page.waitForSelector('.modal-panel');
       await page.waitForTimeout(350);

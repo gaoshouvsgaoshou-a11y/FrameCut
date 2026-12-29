@@ -31,6 +31,7 @@ const DEFAULT_SETTINGS = {
   width: 480,
   fps: 12,
   colors: 256,
+  slowdown: 1,
   preset: 'balanced',
   saveMode: 'source',
   outputDir: '',
@@ -38,6 +39,6 @@ const DEFAULT_SETTINGS = {
 };
 
 const APP_NAME = '帧刻';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 module.exports = { PRESETS, DEFAULT_SETTINGS, APP_NAME, APP_VERSION };

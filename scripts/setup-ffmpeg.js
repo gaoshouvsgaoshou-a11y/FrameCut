@@ -19,7 +19,7 @@ const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const vendorDir = path.join(root, 'vendor', 'ffmpeg');
-const DEFAULT_URL = 'https://github.com/gaoshouvsgaoshou-a11y/FrameCut/releases/download/v1.0.0/FrameCut-FFmpeg-9.1-essentials.zip';
+const DEFAULT_URL = 'https://github.com/gaoshouvsgaoshou-a11y/FrameCut/releases/download/v1.1.0/FrameCut-FFmpeg-9.1-essentials.zip';
 const sourceUrl = process.env.FFMPEG_ESSENTIALS_URL || DEFAULT_URL;
 
 function binaryLooksValid(file, minimumBytes) {

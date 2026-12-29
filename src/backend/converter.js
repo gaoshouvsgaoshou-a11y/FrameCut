@@ -26,6 +26,10 @@ const LIMITS = {
   colors: { min: 16, max: 256, fallback: 256 }
 };
 
+// User-selectable slow-motion gears. A value of 2 means the GIF lasts twice as
+// long as the selected source clip while showing the same motion more slowly.
+const SLOWDOWN_LEVELS = Object.freeze([1, 1.5, 2, 3, 4]);
+
 class ConversionError extends Error {
   constructor(code, message, detail) {
     super(message);
@@ -46,8 +50,20 @@ function normalizeRecipe(settings = {}) {
   return {
     width: clampInt(settings.width, LIMITS.width),
     fps: clampInt(settings.fps, LIMITS.fps),
-    colors: clampInt(settings.colors, LIMITS.colors)
+    colors: clampInt(settings.colors, LIMITS.colors),
+    slowdown: normalizeSlowdown(settings.slowdown)
   };
+}
+
+function normalizeSlowdown(value) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return 1;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 1) return 1;
+  let nearest = SLOWDOWN_LEVELS[0];
+  for (const level of SLOWDOWN_LEVELS) {
+    if (Math.abs(level - number) < Math.abs(nearest - number)) nearest = level;
+  }
+  return nearest;
 }
 
 function parseFrameRate(value) {
@@ -180,7 +196,12 @@ function probeVideo(filePath, { ffprobePath }) {
 }
 
 function createGifFilter(recipe) {
-  return `fps=${recipe.fps},scale=w='min(iw,${recipe.width})':h=-2:flags=lanczos,setsar=1`;
+  const slowdown = normalizeSlowdown(recipe.slowdown);
+  // Stretch the timeline first, then sample at the requested output rate.
+  // Doing it in this order lets higher-frame-rate sources contribute extra
+  // real frames to the slow-motion GIF instead of only holding fewer frames.
+  const slowMotion = slowdown > 1 ? `setpts=${slowdown}*PTS,` : '';
+  return `${slowMotion}fps=${recipe.fps},scale=w='min(iw,${recipe.width})':h=-2:flags=lanczos,setsar=1`;
 }
 
 function makeProgressParser(onUpdate) {
@@ -335,6 +356,7 @@ function startConversion(options) {
     }
     start = Math.round(start * 1000) / 1000;
     const clipSeconds = Math.round(clipDuration * 1000) / 1000;
+    const outputSeconds = Math.round(clipSeconds * recipe.slowdown * 1000) / 1000;
 
     const targetDir = path.resolve(outputDir || path.dirname(normalizedSource));
     let outputPath;
@@ -361,7 +383,7 @@ function startConversion(options) {
       emit('palette', 1);
       let lastPaint = 0;
       const parsePalette = makeProgressParser((update) => {
-        const ratio = clipSeconds > 0 ? update.outTime / clipSeconds : 0;
+        const ratio = outputSeconds > 0 ? update.outTime / outputSeconds : 0;
         const progress = Math.min(38, 1 + Math.max(0, Math.min(1, ratio)) * 37);
         if (progress >= 37.6 || progress - lastPaint > 0.45) {
           lastPaint = progress;
@@ -396,7 +418,7 @@ function startConversion(options) {
       passStderr = '';
       let lastRender = 40;
       const parseRender = makeProgressParser((update) => {
-        const ratio = clipSeconds > 0 ? update.outTime / clipSeconds : 0;
+        const ratio = outputSeconds > 0 ? update.outTime / outputSeconds : 0;
         const progress = Math.min(97, 42 + Math.max(0, Math.min(1, ratio)) * 55);
         if (progress - lastRender > 0.5 || update.end) {
           lastRender = progress;
@@ -462,7 +484,9 @@ function startConversion(options) {
         size: finalStats.size,
         width: finalProbe ? finalProbe.width : null,
         height: finalProbe ? finalProbe.height : null,
-        duration: Math.round(clipSeconds * 1000) / 1000,
+        duration: outputSeconds,
+        clipDuration: clipSeconds,
+        slowdown: recipe.slowdown,
         fps: recipe.fps,
         colors: recipe.colors,
         source: probe,
@@ -525,8 +549,10 @@ async function makePoster(filePath, { ffmpegPath, duration = 0 }) {
 module.exports = {
   VIDEO_EXTENSIONS,
   LIMITS,
+  SLOWDOWN_LEVELS,
   ConversionError,
   normalizeRecipe,
+  normalizeSlowdown,
   parseFrameRate,
   friendlyFfmpegError,
   probeVideo,

@@ -54,6 +54,7 @@
       width: 480,
       fps: 12,
       colors: 256,
+      slowdown: 1,
       preset: 'balanced',
       saveMode: 'source',
       outputDir: '',
@@ -68,6 +69,13 @@
   let toastSerial = 0;
 
   const $ = (id) => document.getElementById(id);
+  const SLOWDOWN_LEVELS = [
+    { value: 1, label: '1×', note: '原速', title: '原速播放，不改变时长' },
+    { value: 1.5, label: '1.5×', note: '时长×1.5', title: '稍慢：GIF 时长为片段的 1.5 倍' },
+    { value: 2, label: '2×', note: '时长×2', title: '慢放：GIF 时长为片段的 2 倍' },
+    { value: 3, label: '3×', note: '时长×3', title: '很慢：GIF 时长为片段的 3 倍' },
+    { value: 4, label: '4×', note: '时长×4', title: '超慢：GIF 时长为片段的 4 倍' }
+  ];
 
   /* ─────────────────────────  Small helpers  ───────────────────────── */
 
@@ -85,6 +93,21 @@
     const number = Number(value);
     if (!Number.isFinite(number)) return fallback;
     return Math.min(max, Math.max(min, Math.round(number)));
+  }
+
+  function normalizeSlowdown(value) {
+    if (value === null || value === undefined || value === '' || typeof value === 'boolean') return 1;
+    const number = Number(value);
+    if (!Number.isFinite(number) || number <= 1) return 1;
+    let nearest = SLOWDOWN_LEVELS[0].value;
+    for (const level of SLOWDOWN_LEVELS) {
+      if (Math.abs(level.value - number) < Math.abs(nearest - number)) nearest = level.value;
+    }
+    return nearest;
+  }
+
+  function formatSlowdown(value) {
+    return String(normalizeSlowdown(value));
   }
 
   function basename(filePath) {
@@ -184,7 +207,8 @@
     return {
       width: Math.min(960, Math.max(160, Math.round(width / 20) * 20)),
       fps,
-      colors
+      colors,
+      slowdown: normalizeSlowdown(source.slowdown)
     };
   }
 
@@ -216,6 +240,7 @@
       width: recipe.width,
       fps: recipe.fps,
       colors: recipe.colors,
+      slowdown: recipe.slowdown,
       start: Math.round(start * 1000) / 1000,
       end: Math.round(end * 1000) / 1000
     };
@@ -423,6 +448,19 @@
     const isFullClip = job ? (job.settings.start <= 0.0005 && job.settings.end >= job.duration - 0.0005) : true;
     const startText = job ? formatTime(job.settings.start) : '00:00.0';
     const endText = job ? formatTime(job.settings.end) : '00:00.0';
+    const selectedSlow = normalizeSlowdown(recipe.slowdown);
+    const slowLabel = selectedSlow > 1 ? `慢放 ${formatSlowdown(selectedSlow)}×` : '原速播放';
+    const gifDuration = job ? clipLength * selectedSlow : 0;
+    let slowHint;
+    if (!job) {
+      slowHint = selectedSlow > 1
+        ? `导入后，GIF 时长会是所选片段的 ${formatSlowdown(selectedSlow)} 倍。`
+        : '保持原片速度，导入后自动生成。';
+    } else {
+      slowHint = selectedSlow > 1
+        ? `GIF 时长为 ${formatTime(gifDuration)}，是所选片段的 ${formatSlowdown(selectedSlow)} 倍。`
+        : `GIF 时长为 ${formatTime(gifDuration)}，与原片段等长。`;
+    }
     const widthFill = ((recipe.width - 160) / (960 - 160)) * 100;
     const fpsFill = ((recipe.fps - 5) / (30 - 5)) * 100;
     const colorsFill = ((recipe.colors - 32) / (256 - 32)) * 100;
@@ -431,6 +469,14 @@
         <span class="preset-name">${esc(preset.name)}</span>
         <span class="preset-spec">${preset.width}px · ${preset.fps}fps</span>
       </button>`).join('');
+    const slowGears = SLOWDOWN_LEVELS.map((level) => {
+      const active = selectedSlow === level.value;
+      return `
+        <button class="slow-gear${active ? ' is-active' : ''}" type="button" data-action="select-slowdown" data-slowdown="${level.value}" aria-pressed="${active ? 'true' : 'false'}" title="${esc(level.title)}" ${rangeDisabled ? 'disabled' : ''}>
+          <span class="slow-factor">${esc(level.label)}</span>
+          <span class="slow-note">${esc(level.note)}</span>
+        </button>`;
+    }).join('');
 
     let clipSide = '<span class="clip-side">导入后可用</span>';
     if (job) {
@@ -480,6 +526,15 @@
           </div>
         </div>
 
+        <div class="slow-block">
+          <div class="slow-head">
+            <div class="slow-title">${icon('clock')}<span>慢放倍率</span></div>
+            <span class="slow-badge${selectedSlow > 1 ? ' is-slow' : ''}" data-slow-badge>${esc(slowLabel)}</span>
+          </div>
+          <div class="slow-gears" role="group" aria-label="慢放档位">${slowGears}</div>
+          <p class="slow-hint" data-slow-hint>${esc(slowHint)}</p>
+        </div>
+
         <div class="clip-block">
           <div class="clip-head">
             <div class="clip-title">${icon('film')}<span>截取片段</span></div>
@@ -500,11 +555,6 @@
         </div>
 
         <div class="recipe-spacer"></div>
-
-        <div class="tip-card">
-          <span class="tip-icon">${icon('bulb')}</span>
-          <p>想要更轻的体积？<strong>先降宽度，再降帧率</strong>，色彩数量排在最后。</p>
-        </div>
 
         ${generateButtonMarkup(job)}
         <p class="privacy-note">${icon('lock')}<span>本地处理 · 视频不会上传</span></p>
@@ -639,7 +689,13 @@
       return { title: '正在调配专属色板', desc: `从每一帧挑选 ${job.settings.colors} 种颜色，让色彩过渡更顺滑。` };
     }
     if (job.stage === 'render') {
-      return { title: '正在编织动画帧', desc: `以 ${job.settings.fps} 帧/秒逐帧绘制，循环的动感正在成形。` };
+      const slow = normalizeSlowdown(job.settings.slowdown);
+      return {
+        title: '正在编织动画帧',
+        desc: slow > 1
+          ? `先放慢到 ${formatSlowdown(slow)} 倍时长，再以 ${job.settings.fps} 帧/秒逐帧绘制，动感正在成形。`
+          : `以 ${job.settings.fps} 帧/秒逐帧绘制，循环的动感正在成形。`
+      };
     }
     return { title: '正在装订最后几帧', desc: '收好边角，马上就能预览它动起来。' };
   }
@@ -653,16 +709,19 @@
   }
 
   function previewMeta(job) {
+    const slow = normalizeSlowdown(job.settings.slowdown);
+    const gifDuration = (job.settings.end - job.settings.start) * slow;
+    const slowMeta = slow > 1 ? ` · 慢放 ${formatSlowdown(slow)}×` : '';
     if (job.status === 'done') {
       const dimensions = job.outputWidth && job.outputHeight
         ? `${job.outputWidth} × ${job.outputHeight} px`
         : 'GIF 动图';
-      return `${dimensions} · ${job.settings.fps} 帧/秒 · ${job.settings.colors} 色 · ${formatTime(job.settings.end - job.settings.start)}`;
+      return `${dimensions} · ${job.settings.fps} 帧/秒 · ${job.settings.colors} 色${slowMeta} · ${formatTime(gifDuration)}`;
     }
     if (job.status === 'error') return '生成未完成 · 原视频不受影响';
     if (job.status === 'cancelled') return job.interrupted ? '上次生成被中断 · 可以重新开始' : '生成已取消 · 原视频不受影响';
     if (job.status === 'queued') return '等待前面的任务完成，自动开始';
-    return `输出 ≤ ${job.settings.width}px · ${job.settings.fps} 帧/秒 · ${job.settings.colors} 色 · ${formatTime(job.settings.end - job.settings.start)}`;
+    return `输出 ≤ ${job.settings.width}px · ${job.settings.fps} 帧/秒 · ${job.settings.colors} 色${slowMeta} · ${formatTime(gifDuration)}`;
   }
 
   function headerMarkup(job) {
@@ -988,6 +1047,7 @@
     return Number(a.width) === Number(b.width) &&
       Number(a.fps) === Number(b.fps) &&
       Number(a.colors) === Number(b.colors) &&
+      normalizeSlowdown(a.slowdown) === normalizeSlowdown(b.slowdown) &&
       Math.abs(Number(a.start) - Number(b.start)) < 0.0006 &&
       Math.abs(Number(a.end) - Number(b.end)) < 0.0006;
   }
@@ -1001,6 +1061,7 @@
     state.settings.width = recipe.width;
     state.settings.fps = recipe.fps;
     state.settings.colors = recipe.colors;
+    if (recipe.slowdown !== undefined) state.settings.slowdown = normalizeSlowdown(recipe.slowdown);
   }
 
   function handleRangeInput(event) {
@@ -1038,6 +1099,19 @@
     }
     applyRecipeToState(preset);
     state.settings.preset = preset.id;
+    renderSidebar();
+    scheduleSave();
+  }
+
+  function applySlowdown(value) {
+    const slowdown = normalizeSlowdown(value);
+    const job = currentJob();
+    if (job && job.status === 'processing') return;
+    if (job) {
+      job.settings.slowdown = slowdown;
+      job.dirty = isJobDirty(job);
+    }
+    state.settings.slowdown = slowdown;
     renderSidebar();
     scheduleSave();
   }
@@ -1169,6 +1243,7 @@
         width: state.settings.width,
         fps: state.settings.fps,
         colors: state.settings.colors,
+        slowdown: state.settings.slowdown,
         start: 0,
         end: duration
       }, duration);
@@ -1243,6 +1318,7 @@
       width: job.settings.width,
       fps: job.settings.fps,
       colors: job.settings.colors,
+      slowdown: normalizeSlowdown(job.settings.slowdown),
       start: job.settings.start,
       end: job.settings.end
     };
@@ -1559,6 +1635,9 @@
             break;
           case 'select-preset':
             applyPreset(target.dataset.preset);
+            break;
+          case 'select-slowdown':
+            applySlowdown(target.dataset.slowdown);
             break;
           case 'reset-trim':
             resetTrim();
