@@ -1,6 +1,6 @@
 {
   "name": "framecut",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "帧刻 FrameCut — 把视频瞬间刻成循环 GIF 动图",
   "main": "src/main.js",
   "author": "FrameCut",
@@ -74,6 +74,7 @@
       "perMachine": false,
       "allowElevation": true,
       "allowToChangeInstallationDirectory": true,
+      "guid": "e30c4e73-8513-5f81-9d2f-5542141d9631",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "帧刻",

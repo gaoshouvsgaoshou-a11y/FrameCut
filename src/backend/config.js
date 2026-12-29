@@ -39,6 +39,6 @@ const DEFAULT_SETTINGS = {
 };
 
 const APP_NAME = '帧刻';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 
 module.exports = { PRESETS, DEFAULT_SETTINGS, APP_NAME, APP_VERSION };

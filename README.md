@@ -12,8 +12,8 @@ GitHub 仓库：<https://github.com/gaoshouvsgaoshou-a11y/FrameCut>
 
 | 发行文件 | 用途 |
 | --- | --- |
-| [FrameCut-Setup-1.1.0.exe](https://github.com/gaoshouvsgaoshou-a11y/FrameCut/releases/download/v1.1.0/FrameCut-Setup-1.1.0.exe) | **推荐。** 安装向导，可选择安装目录，自动创建桌面和开始菜单快捷方式「帧刻」，支持慢放功能 |
-| [FrameCut-1.1.0-Portable.exe](https://github.com/gaoshouvsgaoshou-a11y/FrameCut/releases/download/v1.1.0/FrameCut-1.1.0-Portable.exe) | 免安装便携版，双击即可使用，首次启动需解压约 15–20 秒，适合放在 U 盘或临时使用 |
+| [FrameCut-Setup-1.1.1.exe](https://github.com/gaoshouvsgaoshou-a11y/FrameCut/releases/download/v1.1.1/FrameCut-Setup-1.1.1.exe) | **推荐。** 安装向导，可选择安装目录，自动创建桌面和开始菜单快捷方式「帧刻」，支持慢放功能；安装新版前自动卸载旧版 |
+| [FrameCut-1.1.1-Portable.exe](https://github.com/gaoshouvsgaoshou-a11y/FrameCut/releases/download/v1.1.1/FrameCut-1.1.1-Portable.exe) | 免安装便携版，双击即可使用，首次启动需解压约 15–20 秒，适合放在 U 盘或临时使用 |
 
 应用已经内置完整运行环境和 FFmpeg，不需要另外安装 Node.js、Python 或 FFmpeg。
 
@@ -88,6 +88,25 @@ GitHub 仓库：<https://github.com/gaoshouvsgaoshou-a11y/FrameCut>
 - 列表、当前配方、保存偏好和已完成的结果会在下次打开时恢复；上次没有完成的任务会保留为“已取消”或“已中断”，点击即可重试。关闭应用时会先停止正在运行的转码并清理临时文件。
 
 ![2× 慢放转换过程中的实时进度](docs/screenshots/progress.png)
+
+### 升级与卸载：自动移除旧版本
+
+**直接运行新版安装包即可，不需要手动先卸载旧版。** 安装器从 v1.1.1 起显式固定了与 v1.0.0 / v1.1.0 完全相同的升级身份（NSIS GUID `e30c4e73-8513-5f81-9d2f-5542141d9631`），保证后续版本始终能认出旧版安装记录，不会把新版装成另一套并行程序。
+
+安装新版时，安装器会依次：
+
+1. 读取当前用户的旧版安装位置与卸载信息；
+2. 如果旧版「帧刻」仍在运行，自动关闭占用旧安装目录的进程；
+3. 静默调用旧版卸载器，移除旧安装目录中的程序和旧卸载项；
+4. 把新版本安装到目标目录，重新写入唯一的卸载信息，并把桌面与开始菜单快捷方式指向新版本。
+
+v1.1.1 已实测以下升级场景：
+
+- **旧版正在运行时，从旧目录升级到另一个新目录**：旧进程被自动结束，旧目录被完整移除，新目录正常启动；注册表只保留一条卸载记录，快捷方式只指向新目录。
+- **同目录覆盖安装**与**跨目录升级**均不会弹出“请先卸载旧版本”，也不会留下第二个「帧刻」。
+- **保留个人数据**：升级和卸载程序默认保留 `%APPDATA%\FrameCut` 中的应用设置、历史列表和输出偏好，不需要重新配置配方；只有程序文件、快捷方式和卸载注册信息被清理。
+
+说明：免安装的 Portable 版不会写入安装记录，也不会被安装器卸载；手动复制到任意文件夹的 `FrameCut.exe` 副本同样不属于已安装程序，需要自行删除。卸载正式安装的版本可在 Windows「设置 → 应用 → 已安装的应用 → 帧刻」或开始菜单中操作。
 
 ## 支持的输入
 

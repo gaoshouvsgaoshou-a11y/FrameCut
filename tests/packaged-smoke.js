@@ -46,7 +46,7 @@ async function main() {
     }));
     console.log('runtime', runtime);
     assert.equal(runtime.packaged, true);
-    assert.equal(runtime.version, '1.1.0');
+    assert.equal(runtime.version, '1.1.1');
     assert.equal(await page.locator('.preview-card.is-empty').count(), 1);
     assert.match(await page.locator('.hero-title').innerText(), /帧刻/);
     const fonts = await page.evaluate(() => [...document.fonts].map((font) => `${font.family}:${font.status}`));
