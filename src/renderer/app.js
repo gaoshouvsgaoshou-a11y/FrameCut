@@ -110,6 +110,14 @@
     return String(normalizeSlowdown(value));
   }
 
+  function shouldInterpolateSlowMotion(job) {
+    const slow = normalizeSlowdown(job.settings.slowdown);
+    if (slow <= 1) return false;
+    const sourceRate = Number(job.sourceFps);
+    if (!Number.isFinite(sourceRate) || sourceRate <= 0) return true;
+    return sourceRate + 0.05 < job.settings.fps * slow;
+  }
+
   function basename(filePath) {
     const parts = String(filePath || '').split(/[\\/]/).filter(Boolean);
     return parts[parts.length - 1] || String(filePath || '');
@@ -289,6 +297,7 @@
       outputSize: Number(raw.outputSize) || 0,
       outputWidth: Number(raw.outputWidth) || 0,
       outputHeight: Number(raw.outputHeight) || 0,
+      interpolated: Boolean(raw.interpolated),
       outputDir: typeof raw.outputDir === 'string' ? raw.outputDir : null,
       status,
       progress: Number(raw.progress) || 0,
@@ -326,6 +335,7 @@
       outputSize: job.outputSize,
       outputWidth: job.outputWidth,
       outputHeight: job.outputHeight,
+      interpolated: Boolean(job.interpolated),
       outputDir: job.outputDir,
       status: job.status,
       progress: job.progress,
@@ -449,7 +459,7 @@
     const startText = job ? formatTime(job.settings.start) : '00:00.0';
     const endText = job ? formatTime(job.settings.end) : '00:00.0';
     const selectedSlow = normalizeSlowdown(recipe.slowdown);
-    const slowLabel = selectedSlow > 1 ? `慢放 ${formatSlowdown(selectedSlow)}×` : '原速播放';
+    const slowLabel = selectedSlow > 1 ? `慢放 ${formatSlowdown(selectedSlow)}× · 保持流畅` : '原速播放';
     const gifDuration = job ? clipLength * selectedSlow : 0;
     let slowHint;
     if (!job) {
@@ -529,7 +539,7 @@
         <div class="slow-block">
           <div class="slow-head">
             <div class="slow-title">${icon('clock')}<span>慢放倍率</span></div>
-            <span class="slow-badge${selectedSlow > 1 ? ' is-slow' : ''}" data-slow-badge>${esc(slowLabel)}</span>
+            <span class="slow-badge${selectedSlow > 1 ? ' is-slow' : ''}" data-slow-badge title="${selectedSlow > 1 ? '慢放时保持所选输出流畅度；源帧率不足时自动使用运动补偿补帧' : '原速播放，不改变时长'}">${esc(slowLabel)}</span>
           </div>
           <div class="slow-gears" role="group" aria-label="慢放档位">${slowGears}</div>
           <p class="slow-hint" data-slow-hint>${esc(slowHint)}</p>
@@ -690,11 +700,18 @@
     }
     if (job.stage === 'render') {
       const slow = normalizeSlowdown(job.settings.slowdown);
+      if (slow > 1) {
+        const interpolate = shouldInterpolateSlowMotion(job);
+        return {
+          title: '正在编织动画帧',
+          desc: interpolate
+            ? `先放慢到 ${formatSlowdown(slow)} 倍时长，再智能补帧，保持 ${job.settings.fps} 帧/秒的流畅度。`
+            : `先放慢到 ${formatSlowdown(slow)} 倍时长，再以 ${job.settings.fps} 帧/秒逐帧绘制，保持原有流畅度。`
+        };
+      }
       return {
         title: '正在编织动画帧',
-        desc: slow > 1
-          ? `先放慢到 ${formatSlowdown(slow)} 倍时长，再以 ${job.settings.fps} 帧/秒逐帧绘制，动感正在成形。`
-          : `以 ${job.settings.fps} 帧/秒逐帧绘制，循环的动感正在成形。`
+        desc: `以 ${job.settings.fps} 帧/秒逐帧绘制，循环的动感正在成形。`
       };
     }
     return { title: '正在装订最后几帧', desc: '收好边角，马上就能预览它动起来。' };
@@ -1266,6 +1283,7 @@
         outputSize: 0,
         outputWidth: 0,
         outputHeight: 0,
+        interpolated: false,
         outputDir: null,
         status: 'queued',
         progress: 0,
@@ -1353,6 +1371,7 @@
       job.outputSize = Number(result.size) || 0;
       job.outputWidth = Number(result.width) || Math.min(job.width, activeSettings.width) || 0;
       job.outputHeight = Number(result.height) || 0;
+      job.interpolated = Boolean(result.interpolated);
       job.outputDir = result.outputDir || null;
       job.renderedSettings = normalizeParams(activeSettings, job.duration);
       job.dirty = isJobDirty(job);

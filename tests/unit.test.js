@@ -51,6 +51,13 @@ function countFrames(file) {
   return Number(result.stdout.trim());
 }
 
+function countUniqueFrames(file) {
+  const result = spawnSync(ffmpegPath, ['-v', 'error', '-i', file, '-f', 'framemd5', '-'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  assert.equal(result.status, 0, result.stderr);
+  const hashes = result.stdout.split(/\r?\n/).filter((line) => line && !line.startsWith('#')).map((line) => line.trim().split(',').pop().trim());
+  return new Set(hashes).size;
+}
+
 test('recipe normalisation clamps unsafe or missing values', () => {
   assert.deepEqual(converter.normalizeRecipe({ width: 99999, fps: 0, colors: 300 }), { width: 1920, fps: 3, colors: 256, slowdown: 1 });
   assert.deepEqual(converter.normalizeRecipe({ width: 'abc', fps: null, colors: 2 }), { width: 480, fps: 12, colors: 16, slowdown: 1 });
@@ -87,6 +94,22 @@ test('frame rate and ffmpeg filter helpers behave as expected', () => {
     converter.createGifFilter({ width: 320, fps: 8, slowdown: 1.5 }),
     "setpts=1.5*PTS,fps=8,scale=w='min(iw,320)':h=-2:flags=lanczos,setsar=1"
   );
+  assert.equal(
+    converter.createGifFilter({ width: 320, fps: 12, slowdown: 3 }, { sourceFps: 24, duration: 12 }),
+    "setpts=3*PTS,scale=w='min(iw,320)':h=-2:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=0.5,minterpolate=fps=12:mi_mode=mci,trim=duration=12"
+  );
+});
+
+test('slow motion interpolates only when real source frames cannot fill the chosen output cadence', () => {
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 12, slowdown: 1 }, 24), false);
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 12, slowdown: 2 }, 24), false, '24 real fps are enough for 12 fps at 2×');
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 12, slowdown: 2 }, 30), false);
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 12, slowdown: 2 }, 23.976), false, 'NTSC rates within tolerance should not interpolate');
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 12, slowdown: 3 }, 24), true, '24 real fps become only 8 updates/s at 3×');
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 12, slowdown: 3 }, 30), true);
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 18, slowdown: 2 }, 30), true, '18 fps at 2× needs 36 real fps');
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 12, slowdown: 4 }, 60), false, '60 real fps cover 12 fps at 4×');
+  assert.equal(converter.needsSlowMotionInterpolation({ fps: 12, slowdown: 2 }, 0), true, 'unknown source cadence uses the safe interpolated path');
 });
 
 test('progress parser extracts timing and emits blocks', () => {
@@ -221,6 +244,7 @@ test('2× slow motion stretches a 4 second clip to an 8 second looping GIF', asy
   assert.equal(result.outputPath, path.join(slowOut, 'testsrc.gif'));
   assert.equal(result.slowdown, 2);
   assert.equal(result.recipe.slowdown, 2);
+  assert.equal(result.interpolated, false, '24 real fps already fill 12 output fps at 2×');
   assert.equal(result.duration, 8, 'the reported GIF duration includes the slow-motion factor');
   assert.equal(result.clipDuration, 4, 'the selected source clip is still four seconds long');
   const info = await converter.probeVideo(result.outputPath, { ffprobePath });
@@ -250,6 +274,7 @@ test('slow motion composes with trimming and fractional gears', async () => {
   });
   const result = await task.promise;
   assert.equal(result.slowdown, 1.5);
+  assert.equal(result.interpolated, false, '24 real fps already exceed 10 × 1.5 output cadence');
   assert.equal(result.clipDuration, 1.5);
   assert.equal(result.duration, 2.25);
   const info = await converter.probeVideo(result.outputPath, { ffprobePath });
@@ -258,6 +283,35 @@ test('slow motion composes with trimming and fractional gears', async () => {
   assert.ok(Math.abs(info.duration - 2.25) < 0.2, `expected roughly 2.25s, got ${info.duration}`);
   const frames = countFrames(result.outputPath);
   assert.ok(frames >= 22 && frames <= 23, `expected about 23 output frames, got ${frames}`);
+});
+
+test('3× slow motion from a 24 fps source keeps the same 12 fps cadence via motion-compensated interpolation', async () => {
+  const baselineOut = path.join(workDir, 'cadence-baseline');
+  const interpolatedOut = path.join(workDir, 'cadence-interpolated');
+  const baseline = await runConversion({
+    jobId: 'cadence-baseline',
+    outputDir: baselineOut,
+    settings: { width: 320, fps: 12, colors: 64, slowdown: 1, start: 0, end: 4 }
+  }).task.promise;
+  const slow = await runConversion({
+    jobId: 'cadence-interpolated',
+    outputDir: interpolatedOut,
+    settings: { width: 320, fps: 12, colors: 64, slowdown: 3, start: 0, end: 4 }
+  }).task.promise;
+  assert.equal(baseline.interpolated, false);
+  assert.equal(slow.interpolated, true);
+  assert.equal(slow.sourceFps, 24);
+  assert.equal(slow.duration, 12);
+  const baselineInfo = await converter.probeVideo(baseline.outputPath, { ffprobePath });
+  const slowInfo = await converter.probeVideo(slow.outputPath, { ffprobePath });
+  // GIF stores delays in centiseconds, so both land on the same quantized average cadence.
+  assert.ok(baselineInfo.fps >= 12 && baselineInfo.fps <= 12.6, `baseline cadence ${baselineInfo.fps}`);
+  assert.ok(Math.abs(slowInfo.fps - baselineInfo.fps) < 0.01, `slow cadence ${slowInfo.fps} must equal baseline ${baselineInfo.fps}`);
+  assert.ok(Math.abs(slowInfo.duration - 12) < 0.05, `interpolated slow GIF duration ${slowInfo.duration}`);
+  assert.equal(countFrames(slow.outputPath), 144, '12 seconds at the unchanged 12 fps cadence');
+  const unique = countUniqueFrames(slow.outputPath);
+  assert.ok(unique >= 138, `motion interpolation should synthesize distinct intermediate frames, got ${unique} unique of 144`);
+  assert.ok(slow.size > baseline.size * 1.8, 'the 3× longer GIF should also contain interpolated movement');
 });
 
 test('re-generating reuses the previous output path and overwrites only that file', async () => {

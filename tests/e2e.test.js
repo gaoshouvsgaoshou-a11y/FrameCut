@@ -134,7 +134,7 @@ async function run() {
   assert.match(await readText(page, '[data-slow-hint]'), /保持原片速度/);
   await page.locator('.slow-gear[data-slowdown="3"]').click();
   assert.equal(await page.locator('.slow-gear.is-active').getAttribute('data-slowdown'), '3');
-  assert.equal(await readText(page, '[data-slow-badge]'), '慢放 3×');
+  assert.equal(await readText(page, '[data-slow-badge]'), '慢放 3× · 保持流畅');
   assert.match(await readText(page, '[data-slow-hint]'), /3 倍/);
   await page.locator('.slow-gear[data-slowdown="1"]').click();
   assert.equal(await readText(page, '[data-slow-badge]'), '原速播放');
@@ -212,7 +212,7 @@ async function run() {
   step('3b. Choosing 2× slow motion marks the GIF stale and lengthens it to twice the clip duration');
   await page.locator('.slow-gear[data-slowdown="2"]').click();
   assert.equal(await page.locator('.slow-gear.is-active').getAttribute('data-slowdown'), '2');
-  assert.equal(await readText(page, '[data-slow-badge]'), '慢放 2×');
+  assert.equal(await readText(page, '[data-slow-badge]'), '慢放 2× · 保持流畅');
   assert.match(await readText(page, '[data-slow-hint]'), /GIF 时长为 00:08\.0，是所选片段的 2 倍/);
   assert.match(await readText(page, '.btn-generate[data-action="regenerate"]'), /应用新配方并重新生成/);
   assert.equal(await page.locator('.btn-generate[data-action="regenerate"]').getAttribute('class'), 'btn-generate is-accent');
@@ -232,6 +232,35 @@ async function run() {
   assert.deepEqual((await fsp.readdir(workA)).filter((name) => name.endsWith('.gif')), ['周末旅行.gif'], 'slow regeneration still updates the same GIF');
   assert.equal(await page.locator('.btn-generate[data-action="regenerate"]').getAttribute('class'), 'btn-generate is-ink');
   await page.screenshot({ path: path.join(shots, 'e2e-slow-motion.png') });
+
+  step('3c. Stronger slow motion automatically uses motion interpolation so cadence stays at the chosen 8 fps');
+  await page.locator('.slow-gear[data-slowdown="4"]').click();
+  assert.equal(await page.locator('.slow-gear.is-active').getAttribute('data-slowdown'), '4');
+  assert.equal(await readText(page, '[data-slow-badge]'), '慢放 4× · 保持流畅');
+  assert.match(await readText(page, '[data-slow-hint]'), /GIF 时长为 00:16\.0，是所选片段的 4 倍/);
+  assert.equal(await page.locator('.btn-generate[data-action="regenerate"]').getAttribute('class'), 'btn-generate is-accent');
+  await page.locator('.btn-generate[data-action="regenerate"]').click();
+  await waitStatus('processing', 15000);
+  const sawInterpolationCopy = await page.waitForFunction(() => {
+    const text = document.querySelector('.progress-desc')?.textContent || '';
+    return /智能补帧/.test(text) && /保持 8 帧\/秒的流畅度/.test(text);
+  }, null, { timeout: 20000 }).then(() => true).catch(() => false);
+  await waitStatus('done', 90000);
+  await waitGifLoaded(320);
+  info = await converter.probeVideo(tripGif, { ffprobePath });
+  assert.equal(info.width, 320);
+  assert.ok(Math.abs(info.duration - 16) < 0.35, `4× slow-motion GIF duration ${info.duration}`);
+  const interpFrames = frameCount(tripGif);
+  assert.ok(interpFrames >= 126 && interpFrames <= 129, `4× slow motion at 8 fps should contain about 128 frames, got ${interpFrames}`);
+  assert.ok(info.fps >= 7.9 && info.fps <= 8.5, `output cadence should remain near 8 fps, got ${info.fps}`);
+  assert.match(await readText(page, '.preview-meta'), /320 × 180 px · 8 帧\/秒 · 128 色 · 慢放 4× · 00:16\.0/);
+  assert.equal(await page.locator('.btn-generate[data-action="regenerate"]').getAttribute('class'), 'btn-generate is-ink');
+  assert.equal(sawInterpolationCopy, true, 'the render progress copy should explain automatic interpolation');
+  console.log(`   interpolated 4× output: ${interpFrames} frames / ${info.duration}s / ${info.fps} fps; smart-copy observed=${sawInterpolationCopy}`);
+  // Return to 2× for the trim combinations below; this also marks the current 4× GIF stale.
+  await page.locator('.slow-gear[data-slowdown="2"]').click();
+  assert.equal(await readText(page, '[data-slow-badge]'), '慢放 2× · 保持流畅');
+  assert.equal(await page.locator('.btn-generate[data-action="regenerate"]').getAttribute('class'), 'btn-generate is-accent');
 
   step('4. Clip trimming validates input, affects the GIF, and can reset to the full clip');
   const endInput = page.locator('input.time-input[data-time="end"]');

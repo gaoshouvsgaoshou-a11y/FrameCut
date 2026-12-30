@@ -195,13 +195,36 @@ function probeVideo(filePath, { ffprobePath }) {
   });
 }
 
-function createGifFilter(recipe) {
+function needsSlowMotionInterpolation(recipe, sourceFps) {
   const slowdown = normalizeSlowdown(recipe.slowdown);
-  // Stretch the timeline first, then sample at the requested output rate.
-  // Doing it in this order lets higher-frame-rate sources contribute extra
-  // real frames to the slow-motion GIF instead of only holding fewer frames.
+  if (slowdown <= 1) return false;
+  if (sourceFps === null || sourceFps === undefined || sourceFps === '') return false;
+  const sourceRate = Number(sourceFps);
+  if (!Number.isFinite(sourceRate) || sourceRate <= 0) return true;
+  // After stretching, each real source frame occupies slowdown/sourceRate
+  // seconds. Interpolate only when that is coarser than the chosen output
+  // cadence (with a small tolerance for rates such as 23.976 fps).
+  return sourceRate + 0.05 < recipe.fps * slowdown;
+}
+
+function createGifFilter(recipe, { sourceFps = null, duration = null } = {}) {
+  const slowdown = normalizeSlowdown(recipe.slowdown);
+  const scale = `scale=w='min(iw,${recipe.width})':h=-2:flags=lanczos,setsar=1`;
+  if (needsSlowMotionInterpolation(recipe, sourceFps)) {
+    // Motion-compensated interpolation fills the gaps between stretched source
+    // frames, so the GIF keeps the same output cadence as real-time mode.
+    // Cloning the tail gives minterpolate look-ahead frames; trim then removes
+    // the padding so the GIF duration stays exactly clipDuration × slowdown.
+    const durationTrim = Number.isFinite(Number(duration)) && Number(duration) > 0
+      ? `,trim=duration=${Number(duration)}`
+      : '';
+    return `setpts=${slowdown}*PTS,${scale},tpad=stop_mode=clone:stop_duration=0.5,minterpolate=fps=${recipe.fps}:mi_mode=mci${durationTrim}`;
+  }
+  // Enough real source frames are available: stretch first, then sample at the
+  // requested output rate. Higher-frame-rate sources contribute real frames
+  // instead of simply holding fewer sampled frames.
   const slowMotion = slowdown > 1 ? `setpts=${slowdown}*PTS,` : '';
-  return `${slowMotion}fps=${recipe.fps},scale=w='min(iw,${recipe.width})':h=-2:flags=lanczos,setsar=1`;
+  return `${slowMotion}fps=${recipe.fps},${scale}`;
 }
 
 function makeProgressParser(onUpdate) {
@@ -374,7 +397,10 @@ function startConversion(options) {
     const safeJob = String(jobId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'job';
     palettePath = path.join(os.tmpdir(), `framecut-palette-${safeJob}-${token}.png`);
     tempOutput = path.join(targetDir, `.framecut-render-${safeJob}-${token}.gif`);
-    const videoFilter = createGifFilter(recipe);
+    const interpolateSlowMotion = needsSlowMotionInterpolation(recipe, probe.fps);
+    const videoFilter = createGifFilter(recipe, { sourceFps: probe.fps, duration: outputSeconds });
+    const paletteFilter = `${videoFilter},palettegen=max_colors=${recipe.colors}:stats_mode=diff:reserve_transparent=0`;
+    const renderFilter = `${videoFilter},paletteuse=dither=sierra2_4a:diff_mode=rectangle`;
     const common = ['-hide_banner', '-nostdin', '-nostats', '-loglevel', 'error', '-progress', 'pipe:1'];
     let passStderr = '';
 
@@ -395,7 +421,7 @@ function startConversion(options) {
         args: [
           ...common, '-y',
           '-ss', String(start), '-t', String(clipSeconds), '-i', normalizedSource,
-          '-vf', `${videoFilter},palettegen=max_colors=${recipe.colors}:stats_mode=diff:reserve_transparent=0`,
+          '-vf', paletteFilter,
           '-frames:v', '1', '-update', '1', palettePath
         ],
         onStdout: parsePalette,
@@ -431,7 +457,7 @@ function startConversion(options) {
           ...common, '-y',
           '-ss', String(start), '-t', String(clipSeconds), '-i', normalizedSource,
           '-i', palettePath,
-          '-lavfi', `${videoFilter},paletteuse=dither=sierra2_4a:diff_mode=rectangle`,
+          '-lavfi', renderFilter,
           '-an', '-sn', '-dn', '-loop', '0', '-f', 'gif', tempOutput
         ],
         onStdout: parseRender,
@@ -487,6 +513,8 @@ function startConversion(options) {
         duration: outputSeconds,
         clipDuration: clipSeconds,
         slowdown: recipe.slowdown,
+        interpolated: interpolateSlowMotion,
+        sourceFps: probe.fps,
         fps: recipe.fps,
         colors: recipe.colors,
         source: probe,
@@ -557,6 +585,7 @@ module.exports = {
   friendlyFfmpegError,
   probeVideo,
   chooseOutputPath,
+  needsSlowMotionInterpolation,
   createGifFilter,
   makeProgressParser,
   startConversion,
